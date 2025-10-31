@@ -1,0 +1,307 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Othello / Reversi — Playable</title>
+  <style>
+    :root{
+      --board-size: min(90vmin, 720px);
+      --cell-size: calc(var(--board-size) / 8);
+      --accent:#2b8a3e;
+      --bg:#0f1724;
+      --panel:#0b1220;
+      --glass: rgba(255,255,255,0.04);
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,#081024 0%, #061223 100%);color:#e6eef6;font-family:Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial}
+    .app{min-height:100vh;display:grid;place-items:center;padding:28px}
+    .card{width:100%;max-width:1100px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));border-radius:14px;padding:18px;display:flex;gap:18px;align-items:flex-start}
+
+    /* Left: board */
+    .left{flex:0 0 var(--board-size);display:flex;flex-direction:column;gap:12px;align-items:center}
+    .board{width:var(--board-size);height:var(--board-size);display:grid;grid-template-columns:repeat(8,1fr);grid-template-rows:repeat(8,1fr);background:linear-gradient(180deg,#1b6b2d,#0f4c1f);border-radius:8px;padding:6px;gap:6px;box-shadow:0 8px 30px rgba(0,0,0,0.6)}
+    .cell{width:100%;height:100%;position:relative;border-radius:6px;display:flex;align-items:center;justify-content:center;cursor:pointer;user-select:none}
+    .cell::before{content:"";position:absolute;inset:0;border-radius:6px;box-shadow:inset 0 0 0 2px rgba(0,0,0,0.12)}
+    .cell[data-highlight]{outline:3px solid rgba(255,255,255,0.06);}
+    .disc{width:78%;height:78%;border-radius:50%;box-shadow:0 6px 12px rgba(0,0,0,0.45);transform:translateY(0);transition:transform .15s linear}
+    .disc.black{background:linear-gradient(180deg,#0b0b0b,#444);}
+    .disc.white{background:linear-gradient(180deg,#ffffff,#d6d6d6);}
+    .disc.flip{transform:scaleY(0);transition:transform .18s linear}
+    .dot{width:14px;height:14px;border-radius:50%;background:rgba(255,255,255,0.85);opacity:0.95}
+
+    /* Right: controls */
+    .right{flex:1;min-width:260px;padding:16px;border-radius:10px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent)}
+    h1{margin:0;font-size:20px}
+    .meta{display:flex;gap:14px;align-items:center;margin-top:8px}
+    .score{background:var(--glass);padding:10px;border-radius:10px;display:flex;gap:10px;align-items:center}
+    .player{display:flex;gap:8px;align-items:center}
+    .badge{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;font-weight:700}
+    .controls{margin-top:14px;display:flex;flex-direction:column;gap:8px}
+    button{padding:8px 12px;border-radius:8px;border:0;background:#0b1220;color:#dfe9f5;cursor:pointer}
+    select,input[type=checkbox]{padding:8px;border-radius:8px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:inherit}
+    .small{font-size:13px;color:#bcd0e6}
+    .footer{margin-top:12px;font-size:13px;color:#9fb3d4}
+
+    /* responsive */
+    @media (max-width:940px){
+      .card{flex-direction:column;align-items:center}
+      .left{order:1}
+      .right{order:2;width:100%}
+    }
+
+    /* github image styling from user's snippet */
+    .github-link{display:inline-block;margin-top:12px}
+    .github-image{width:28px;height:28px;vertical-align:middle}
+
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="card">
+      <div class="left">
+        <div style="display:flex;align-items:center;gap:10px;width:100%;justify-content:space-between">
+          <div>
+            <h1>Othello — Playable in your browser</h1>
+            <div class="small">Click a highlighted square to place a disc. Black goes first.</div>
+          </div>
+          <div class="score" id="scorePanel" aria-live="polite">
+            <div class="player"><div class="badge" id="blackBadge">B</div><div><div class="small">Black</div><strong id="blackScore">2</strong></div></div>
+            <div style="width:14px"></div>
+            <div class="player"><div class="badge" id="whiteBadge" style="background:#fff;color:#111">W</div><div><div class="small">White</div><strong id="whiteScore">2</strong></div></div>
+          </div>
+        </div>
+
+        <div class="board" id="board" role="grid" aria-label="Othello board"></div>
+
+        <div style="display:flex;gap:10px;margin-top:10px;width:100%;justify-content:center">
+          <button id="undoBtn">Undo</button>
+          <button id="restartBtn">Restart</button>
+        </div>
+      </div>
+
+      <aside class="right">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <div>
+            <div class="small">Mode</div>
+            <select id="modeSelect">
+              <option value="hvh">Human vs Human</option>
+              <option value="hvc">Human vs Computer (easy)</option>
+            </select>
+          </div>
+          <div>
+            <div class="small">Current turn</div>
+            <div style="font-weight:700;margin-top:6px" id="turnIndicator">Black</div>
+          </div>
+        </div>
+
+        <div class="controls">
+          <label class="small">Show valid moves <input type="checkbox" id="toggleHints" checked></label>
+          <label class="small">Computer delay (ms) <input type="number" id="aiDelay" value="600" min="0"></label>
+          <div class="small">Tips: Click board to play. Use Restart to start a new game.</div>
+
+          <div class="footer">
+            <!-- User's provided anchor and image -->
+            <a href="https://github.com/tommyskeff/web-othello" target="_blank" rel="noopener noreferrer" class="github-link">
+              <img src="img/github.png" class="github-image" alt="GitHub">
+            </a>
+            <div style="margin-top:8px">Inspired by your repository link above.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script>
+    // Othello (Reversi) implementation
+    const SIZE = 8;
+    const EMPTY = 0, BLACK = 1, WHITE = 2;
+
+    // game state
+    let board = [];
+    let current = BLACK;
+    let history = [];
+
+    // UI refs
+    const boardEl = document.getElementById('board');
+    const blackScoreEl = document.getElementById('blackScore');
+    const whiteScoreEl = document.getElementById('whiteScore');
+    const turnIndicator = document.getElementById('turnIndicator');
+    const modeSelect = document.getElementById('modeSelect');
+    const toggleHints = document.getElementById('toggleHints');
+    const undoBtn = document.getElementById('undoBtn');
+    const restartBtn = document.getElementById('restartBtn');
+    const aiDelayInput = document.getElementById('aiDelay');
+
+    // helper to clone
+    const cloneBoard = (b)=>b.map(r=>r.slice());
+
+    function initBoard(){
+      board = Array.from({length:SIZE},()=>Array(SIZE).fill(EMPTY));
+      board[3][3] = WHITE; board[4][4] = WHITE; board[3][4] = BLACK; board[4][3] = BLACK;
+      current = BLACK; history = [];
+      render();
+    }
+
+    // directions
+    const DIRS = [
+      [-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]
+    ];
+
+    function inBounds(r,c){return r>=0 && r<SIZE && c>=0 && c<SIZE}
+
+    // returns array of positions to flip if move placed at r,c by player
+    function flipsForMove(b, r, c, player){
+      if(b[r][c] !== EMPTY) return [];
+      const opponent = (player===BLACK)?WHITE:BLACK;
+      const flips = [];
+      for(const [dr,dc] of DIRS){
+        let rr=r+dr, cc=c+dc; let line=[];
+        while(inBounds(rr,cc) && b[rr][cc]===opponent){ line.push([rr,cc]); rr+=dr; cc+=dc }
+        if(line.length>0 && inBounds(rr,cc) && b[rr][cc]===player){ flips.push(...line) }
+      }
+      return flips;
+    }
+
+    function validMoves(b, player){
+      const moves = [];
+      for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+        const f = flipsForMove(b,r,c,player);
+        if(f.length) moves.push({r,c,flips:f});
+      }
+      return moves;
+    }
+
+    function applyMove(r,c,player){
+      const f = flipsForMove(board,r,c,player);
+      if(!f.length) return false;
+      history.push({board:cloneBoard(board), current});
+      board[r][c]=player;
+      for(const [rr,cc] of f) board[rr][cc]=player;
+      current = (player===BLACK)?WHITE:BLACK;
+      render();
+      return true;
+    }
+
+    function passIfNeeded(){
+      const vm = validMoves(board, current);
+      if(vm.length===0){
+        // if neither player has moves -> game over
+        const other = (current===BLACK)?WHITE:BLACK;
+        if(validMoves(board, other).length===0){
+          // game end
+          setTimeout(()=>announceWinner(), 80);
+        } else {
+          // pass turn
+          history.push({board:cloneBoard(board), current});
+          current = other;
+          render();
+        }
+      }
+    }
+
+    function announceWinner(){
+      const s = score(board);
+      let msg;
+      if(s.black > s.white) msg = `Black wins ${s.black}–${s.white}`;
+      else if(s.white > s.black) msg = `White wins ${s.white}–${s.black}`;
+      else msg = `Draw ${s.black}–${s.white}`;
+      alert(msg);
+    }
+
+    function score(b){
+      let black=0, white=0;
+      for(let r=0;r<SIZE;r++)for(let c=0;c<SIZE;c++){
+        if(b[r][c]===BLACK) black++; else if(b[r][c]===WHITE) white++;
+      }
+      return {black,white};
+    }
+
+    // UI rendering
+    function render(){
+      // clear board
+      boardEl.innerHTML='';
+      // compute scores
+      const s = score(board);
+      blackScoreEl.textContent = s.black;
+      whiteScoreEl.textContent = s.white;
+      turnIndicator.textContent = (current===BLACK)?'Black':'White';
+
+      const moves = validMoves(board, current);
+      const moveKey = new Set(moves.map(m=>`${m.r},${m.c}`));
+
+      for(let r=0;r<SIZE;r++){
+        for(let c=0;c<SIZE;c++){
+          const cell = document.createElement('div');
+          cell.className='cell';
+          cell.setAttribute('data-r', r);
+          cell.setAttribute('data-c', c);
+          cell.setAttribute('role','gridcell');
+          if(toggleHints.checked && moveKey.has(`${r},${c}`)) cell.setAttribute('data-highlight','true');
+
+          const v = board[r][c];
+          if(v!==EMPTY){
+            const disc = document.createElement('div');
+            disc.className = 'disc ' + (v===BLACK?'black':'white');
+            cell.appendChild(disc);
+          } else if(toggleHints.checked && moveKey.has(`${r},${c}`)){
+            const dot = document.createElement('div'); dot.className='dot'; cell.appendChild(dot);
+          }
+
+          cell.addEventListener('click', ()=>onCellClick(r,c));
+          boardEl.appendChild(cell);
+        }
+      }
+
+      // After render, if mode is hvc and it's AI's turn, invoke AI
+      if(modeSelect.value==='hvc' && current===WHITE){
+        // simple AI: choose move that flips most discs
+        const delay = Math.max(0, parseInt(aiDelayInput.value)||600);
+        setTimeout(()=>runAIMove(), delay);
+      }
+
+    }
+
+    function onCellClick(r,c){
+      if(modeSelect.value==='hvc' && current===WHITE) return; // wait for AI
+      const ok = applyMove(r,c,current);
+      if(ok){ passIfNeeded(); }
+    }
+
+    // Simple AI: choose a random best move with heuristics (corners preferred)
+    function runAIMove(){
+      const moves = validMoves(board, WHITE);
+      if(moves.length===0){ passIfNeeded(); return; }
+      // score moves heuristically
+      const cornerSet = new Set(['0,0','0,7','7,0','7,7']);
+      let best = [];
+      let bestScore = -Infinity;
+      for(const m of moves){
+        let sc = m.flips.length; // base: flip count
+        const key = `${m.r},${m.c}`;
+        if(cornerSet.has(key)) sc += 100; // strongly prefer corners
+        // prefer edges a bit
+        if(m.r===0||m.r===7) sc += 6;
+        if(m.c===0||m.c===7) sc += 6;
+        if(sc>bestScore){ bestScore=sc; best=[m] } else if(sc===bestScore){ best.push(m) }
+      }
+      const choice = best[Math.floor(Math.random()*best.length)];
+      applyMove(choice.r, choice.c, WHITE);
+      passIfNeeded();
+    }
+
+    // UI controls
+    undoBtn.addEventListener('click', ()=>{
+      const h = history.pop();
+      if(!h) return; board = cloneBoard(h.board); current = h.current; render();
+    });
+    restartBtn.addEventListener('click', ()=>{ if(confirm('Restart the game?')) initBoard(); });
+    modeSelect.addEventListener('change', ()=>{ render(); });
+    toggleHints.addEventListener('change', ()=>render());
+
+    // init
+    initBoard();
+
+  </script>
+</body>
+</html>
